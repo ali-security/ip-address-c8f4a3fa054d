@@ -327,4 +327,48 @@ describe('v4', () => {
       should.equal(Address4.isValid('012.012.012.012'), false);
     });
   });
+
+  describe('classification ignores the address own subnet mask', () => {
+    // A classifier answers a question about the address, so a CIDR suffix on
+    // the input must not change the answer. Suffixes shorter than the
+    // reference range's prefix are the interesting case.
+    const cases: [string, 'isMulticast'][] = [
+      ['224.0.0.1', 'isMulticast'],
+      ['239.255.255.255', 'isMulticast'],
+    ];
+
+    it('classifies the host identically with and without a /0 suffix', () => {
+      cases.forEach(([notation, method]) => {
+        should.equal(new Address4(notation)[method](), true, `${notation} ${method}`);
+        should.equal(new Address4(`${notation}/0`)[method](), true, `${notation}/0 ${method}`);
+      });
+    });
+
+    it('classifies the host identically for every prefix length', () => {
+      for (let prefix = 0; prefix <= 32; prefix++) {
+        should.equal(new Address4(`224.0.0.1/${prefix}`).isMulticast(), true, `/${prefix}`);
+      }
+    });
+
+    it('does not start misclassifying public addresses', () => {
+      for (let prefix = 0; prefix <= 32; prefix++) {
+        should.equal(new Address4(`8.8.8.8/${prefix}`).isMulticast(), false, `/${prefix}`);
+      }
+    });
+  });
+
+  describe('isInSubnet retains subnet-containment semantics', () => {
+    // isInSubnet answers "is my network inside yours", which is a different
+    // question from classification and must keep rejecting wider networks.
+    it('reports a wider network as not contained in a narrower one', () => {
+      should.equal(new Address4('127.0.0.1/0').isInSubnet(new Address4('127.0.0.0/8')), false);
+      should.equal(new Address4('10.0.0.0/8').isInSubnet(new Address4('10.0.0.0/16')), false);
+    });
+
+    it('still reports genuine containment', () => {
+      should.equal(new Address4('10.1.0.0/16').isInSubnet(new Address4('10.0.0.0/8')), true);
+      should.equal(new Address4('127.0.0.1/32').isInSubnet(new Address4('127.0.0.0/8')), true);
+      should.equal(new Address4('11.0.0.0/16').isInSubnet(new Address4('10.0.0.0/8')), false);
+    });
+  });
 });

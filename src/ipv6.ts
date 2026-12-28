@@ -438,7 +438,7 @@ export class Address6 {
    */
   getType(): string {
     for (const subnet of Object.keys(constants6.TYPES)) {
-      if (this.isInSubnet(new Address6(subnet))) {
+      if (this.isHostInSubnet(new Address6(subnet))) {
         return constants6.TYPES[subnet] as string;
       }
     }
@@ -969,6 +969,16 @@ export class Address6 {
   isInSubnet = common.isInSubnet;
 
   /**
+   * Returns true if this address's host bits fall inside the given subnet,
+   * ignoring this address's own subnet mask. See
+   * {@link common.isHostInSubnet}.
+   * @memberof Address6
+   * @instance
+   * @returns {boolean}
+   */
+  isHostInSubnet = common.isHostInSubnet;
+
+  /**
    * Returns true if the address is correct, false otherwise
    * @memberof Address6
    * @instance
@@ -993,7 +1003,12 @@ export class Address6 {
    * @returns {boolean}
    */
   isLinkLocal(): boolean {
-    // Zeroes are required, i.e. we can't check isInSubnet with 'fe80::/10'
+    const embedded = this.embeddedIPv4();
+    if (embedded) {
+      return embedded.isHostInSubnet(LINK_LOCAL_V4);
+    }
+
+    // Zeroes are required, i.e. we can't check isHostInSubnet with 'fe80::/10'
     if (
       this.getBitsBase2(0, 64) ===
       '1111111010000000000000000000000000000000000000000000000000000000'
@@ -1011,6 +1026,11 @@ export class Address6 {
    * @returns {boolean}
    */
   isMulticast(): boolean {
+    const embedded = this.embeddedIPv4();
+    if (embedded) {
+      return embedded.isMulticast();
+    }
+
     return this.getType() === 'Multicast';
   }
 
@@ -1025,13 +1045,39 @@ export class Address6 {
   }
 
   /**
+   * If this address embeds a routable IPv4 address — i.e. it is IPv4-mapped
+   * (`::ffff:0:0/96`) or sits in the NAT64 well-known prefix (`64:ff9b::/96`,
+   * [RFC 6052](https://datatracker.ietf.org/doc/html/rfc6052)) — return that
+   * embedded address as an {@link Address4}; otherwise return null.
+   *
+   * The special-property checks (`isLoopback`, `isLinkLocal`, `isMulticast`)
+   * call this first and classify the embedded {@link Address4} when present,
+   * so a literal such as `::ffff:127.0.0.1` is classified by what it actually
+   * reaches (loopback) rather than by its IPv6 wrapper (which `getType()`
+   * reports as IPv4-mapped). This matters wherever the checks back a
+   * trust-boundary decision (e.g. an SSRF allow/deny filter): without
+   * normalization, `::ffff:10.0.0.1`, `::ffff:169.254.169.254`,
+   * `64:ff9b::7f00:1`, etc. would all read as non-internal.
+   * @memberof Address6
+   * @instance
+   * @returns {Address4 | null}
+   */
+  embeddedIPv4(): Address4 | null {
+    if (this.isHostInSubnet(IPV4_MAPPED_SUBNET) || this.isHostInSubnet(NAT64_WELL_KNOWN_SUBNET)) {
+      return this.to4();
+    }
+
+    return null;
+  }
+
+  /**
    * Returns true if the address is a Teredo address, false otherwise
    * @memberof Address6
    * @instance
    * @returns {boolean}
    */
   isTeredo(): boolean {
-    return this.isInSubnet(new Address6('2001::/32'));
+    return this.isHostInSubnet(new Address6('2001::/32'));
   }
 
   /**
@@ -1041,7 +1087,7 @@ export class Address6 {
    * @returns {boolean}
    */
   is6to4(): boolean {
-    return this.isInSubnet(new Address6('2002::/16'));
+    return this.isHostInSubnet(new Address6('2002::/16'));
   }
 
   /**
@@ -1051,6 +1097,11 @@ export class Address6 {
    * @returns {boolean}
    */
   isLoopback(): boolean {
+    const embedded = this.embeddedIPv4();
+    if (embedded) {
+      return embedded.isHostInSubnet(LOOPBACK_V4);
+    }
+
     return this.getType() === 'Loopback';
   }
   // #endregion
@@ -1227,3 +1278,8 @@ export class Address6 {
   }
   // #endregion
 }
+
+const IPV4_MAPPED_SUBNET = new Address6('::ffff:0:0/96');
+const NAT64_WELL_KNOWN_SUBNET = new Address6('64:ff9b::/96');
+const LOOPBACK_V4 = new Address4('127.0.0.0/8');
+const LINK_LOCAL_V4 = new Address4('169.254.0.0/16');
