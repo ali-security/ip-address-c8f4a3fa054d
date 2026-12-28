@@ -46,6 +46,7 @@ export const TYPES: { [key: string]: string | undefined } = {
   '::ffff:0:0/96': 'IPv4-mapped',
   'ff00::/8': 'Multicast',
   'fe80::/10': 'Link-local unicast',
+  '2001::/32': 'Teredo',
 } as const;
 
 /**
